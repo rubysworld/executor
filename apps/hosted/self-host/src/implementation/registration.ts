@@ -24,6 +24,7 @@ const User = Schema.Struct({
   emailVerified: Schema.Boolean,
 });
 const Organization = Schema.Struct({ id: Schema.String });
+const Membership = Schema.Struct({ organizationId: Schema.String });
 const Invitation = Schema.Struct({
   id: Schema.String,
   email: Schema.String,
@@ -71,14 +72,18 @@ const adapterFor = (ctx: GenericEndpointContext) =>
 const isSsoCallback = (ctx: GenericEndpointContext) =>
   ctx.path === "/callback/:id" && ctx.params?.id === "sso";
 
-const instanceOrganization = (ctx: GenericEndpointContext) =>
+const ssoOrganization = (ctx: GenericEndpointContext) =>
   Effect.gen(function* () {
     const adapter = yield* adapterFor(ctx);
     const organizations = yield* call(() => adapter.findMany({ model: "organization", limit: 2 }));
     if (organizations.length !== 1) {
-      const message = "The instance must have exactly one organization. Contact its administrator.";
+      const message =
+        "Automatic SSO enrollment requires exactly one organization. Ask an administrator for an invitation.";
       return yield* isSsoCallback(ctx)
-        ? refuseSso(SsoRefusal.instanceNotReady, message)
+        ? refuseSso(
+            organizations.length > 1 ? SsoRefusal.notMember : SsoRefusal.instanceNotReady,
+            message,
+          )
         : deny(message);
     }
     return yield* decode(Organization, organizations[0]);
@@ -105,7 +110,7 @@ export const selfHostUserHooks = (settings: Effect.Success<typeof selfHostAuthSe
                   SsoRefusal.domainNotAllowed,
                   "Use an account from an approved SSO domain.",
                 );
-              yield* instanceOrganization(ctx);
+              yield* ssoOrganization(ctx);
               yield* call(() => admittedSsoUser.set(true));
             }),
           ),
@@ -118,17 +123,18 @@ export const selfHostUserHooks = (settings: Effect.Success<typeof selfHostAuthSe
             Effect.gen(function* () {
               if (!ctx) return yield* deny("A sign-in request is required.");
               const adapter = yield* adapterFor(ctx);
-              const org = yield* instanceOrganization(ctx);
-              const member = yield* call(() =>
-                adapter.findOne({
+              const members = yield* call(() =>
+                adapter.findMany({
                   model: "member",
-                  where: [
-                    { field: "userId", value: session.userId },
-                    { field: "organizationId", value: org.id },
-                  ],
+                  where: [{ field: "userId", value: session.userId }],
+                  sortBy: { field: "createdAt", direction: "asc" },
+                  limit: 1,
                 }),
               );
-              if (member === null) {
+              let organizationId: string;
+              if (members.length > 0) {
+                organizationId = (yield* decode(Membership, members[0])).organizationId;
+              } else {
                 if (!isSsoCallback(ctx) || settings.sso === null)
                   return yield* deny("Your account is not a member of this instance.");
                 if (!(yield* call(() => admittedSsoUser.get())))
@@ -136,6 +142,8 @@ export const selfHostUserHooks = (settings: Effect.Success<typeof selfHostAuthSe
                     SsoRefusal.notMember,
                     "Your account is not a member of this instance.",
                   );
+                const org = yield* ssoOrganization(ctx);
+                organizationId = org.id;
                 const user = yield* call(() =>
                   adapter.findOne({
                     model: "user",
@@ -165,7 +173,7 @@ export const selfHostUserHooks = (settings: Effect.Success<typeof selfHostAuthSe
                   }),
                 );
               }
-              return { data: { ...session, activeOrganizationId: org.id } };
+              return { data: { ...session, activeOrganizationId: organizationId } };
             }),
           ),
       },
@@ -207,7 +215,6 @@ const register = (
                 organizationId = org.id;
                 role = "owner";
               } else {
-                const org = yield* instanceOrganization(ctx);
                 const invitation = yield* call(() =>
                   adapter.findOne({
                     model: "invitation",
@@ -217,8 +224,7 @@ const register = (
                 if (
                   invitation.status !== "pending" ||
                   invitation.expiresAt.getTime() <= Date.now() ||
-                  invitation.email.toLowerCase() !== email ||
-                  invitation.organizationId !== org.id
+                  invitation.email.toLowerCase() !== email
                 )
                   return yield* deny(
                     "This invitation is invalid, expired, or for a different email.",
@@ -227,6 +233,12 @@ const register = (
                   return yield* deny(
                     "The person who sent this invitation can no longer invite members. Ask an administrator for a new invitation.",
                   );
+                const org = yield* call(() =>
+                  adapter.findOne({
+                    model: "organization",
+                    where: [{ field: "id", value: invitation.organizationId }],
+                  }),
+                ).pipe(Effect.flatMap((value) => decode(Organization, value)));
                 organizationId = org.id;
                 role = invitation.role;
                 yield* call(() =>

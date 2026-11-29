@@ -6869,6 +6869,16 @@ export const scenarios = plan({
       local: na("Local has no hosted sign-in."),
     },
   },
+  selfHostSsoMultipleOrganizations: {
+    file: "self-host-sso.spec.ts",
+    title:
+      "Self-host SSO retains existing memberships and refuses ambiguous multi-organization enrollment",
+    targets: {
+      "self-host": scheduled,
+      cloud: na("Cloud SSO selects organizations through its own registrations."),
+      local: na("Local has no hosted SSO."),
+    },
+  },
   selfHostSsoUnverifiedEmail: {
     file: "self-host-sso.spec.ts",
     title: "Self-host SSO refuses an email the provider does not verify and says why",
@@ -11109,6 +11119,16 @@ export const scenarios = plan({
       local: na(
         "Local uses the same registry client; only self-host starts a scenario-owned server.",
       ),
+    },
+  },
+  selfHostMultipleOrganizations: {
+    file: "self-host-multiple-organizations.spec.ts",
+    title:
+      "Self-host creates and switches organizations while retaining login and invitation isolation",
+    targets: {
+      "self-host": scheduled,
+      cloud: na("Cloud already has its own multi-organization journey."),
+      local: na("Local does not use hosted organizations."),
     },
   },
   selfHostOnboarding: {
