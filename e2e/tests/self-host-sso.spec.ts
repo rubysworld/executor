@@ -208,60 +208,6 @@ layer(TestLive, { excludeTestServices: true })("Self-host SSO", (it) => {
     ),
   );
 
-  it.effect(scenarios.selfHostSsoMultipleOrganizations.title, (context) =>
-    withCase(
-      context,
-      Effect.gen(function* () {
-        const browser = yield* Browser;
-        const { idp, origin } = yield* startSsoInstance("valid");
-        yield* continueWithSso(origin, "Enroll a member while there is one organization");
-        yield* browser.use("The member opens the original organization", (page) =>
-          page.waitForURL(`${origin}/org/*/**`),
-        );
-        const created = yield* browser.use(
-          "Create another organization as an admitted member",
-          (page) =>
-            page.context().request.post(`${origin}/api/auth/organization/create`, {
-              headers: { origin },
-              data: {
-                name: "Second SSO organization",
-                slug: "second-sso",
-                keepCurrentActiveOrganization: true,
-              },
-            }),
-        );
-        expect(created.status()).toBe(200);
-        yield* continueWithSso(origin, "Existing SSO member signs in with two organizations");
-        yield* browser.use("Existing memberships open the organization chooser", (page) =>
-          page.getByRole("heading", { name: "Choose an organization", exact: true }).waitFor(),
-        );
-        yield* browser.use("Open the second organization after SSO sign-in", (page) =>
-          page.getByRole("link", { name: "Second SSO organization", exact: true }).click(),
-        );
-        yield* browser.use("The second organization opens", (page) =>
-          page.waitForURL(`${origin}/org/second-sso/apps`),
-        );
-        expect(yield* session(origin)).toEqual({
-          user: expect.objectContaining({ email: "member@sso.example.test", emailVerified: true }),
-        });
-        const before = yield* browser.use("Read the existing member's organizations", (page) =>
-          page
-            .context()
-            .request.get(`${origin}/api/auth/organization/list`)
-            .then((response) => response.json()),
-        );
-        expect(before).toHaveLength(2);
-        yield* idp.configure("uninvited@sso.example.test", "valid");
-        yield* expectExplainedRejection(
-          origin,
-          "A new SSO user cannot be assigned an arbitrary organization",
-          "Your account is not a member of this instance. Contact your administrator.",
-        );
-        expect(yield* session(origin)).toBeNull();
-      }),
-    ),
-  );
-
   it.effect(scenarios.selfHostSsoUnverifiedEmail.title, (context) =>
     withCase(
       context,

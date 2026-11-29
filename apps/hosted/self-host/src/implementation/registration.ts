@@ -72,18 +72,14 @@ const adapterFor = (ctx: GenericEndpointContext) =>
 const isSsoCallback = (ctx: GenericEndpointContext) =>
   ctx.path === "/callback/:id" && ctx.params?.id === "sso";
 
-const ssoOrganization = (ctx: GenericEndpointContext) =>
+const instanceOrganization = (ctx: GenericEndpointContext) =>
   Effect.gen(function* () {
     const adapter = yield* adapterFor(ctx);
     const organizations = yield* call(() => adapter.findMany({ model: "organization", limit: 2 }));
     if (organizations.length !== 1) {
-      const message =
-        "Automatic SSO enrollment requires exactly one organization. Ask an administrator for an invitation.";
+      const message = "The instance must have exactly one organization. Contact its administrator.";
       return yield* isSsoCallback(ctx)
-        ? refuseSso(
-            organizations.length > 1 ? SsoRefusal.notMember : SsoRefusal.instanceNotReady,
-            message,
-          )
+        ? refuseSso(SsoRefusal.instanceNotReady, message)
         : deny(message);
     }
     return yield* decode(Organization, organizations[0]);
@@ -110,7 +106,7 @@ export const selfHostUserHooks = (settings: Effect.Success<typeof selfHostAuthSe
                   SsoRefusal.domainNotAllowed,
                   "Use an account from an approved SSO domain.",
                 );
-              yield* ssoOrganization(ctx);
+              yield* instanceOrganization(ctx);
               yield* call(() => admittedSsoUser.set(true));
             }),
           ),
@@ -142,7 +138,7 @@ export const selfHostUserHooks = (settings: Effect.Success<typeof selfHostAuthSe
                     SsoRefusal.notMember,
                     "Your account is not a member of this instance.",
                   );
-                const org = yield* ssoOrganization(ctx);
+                const org = yield* instanceOrganization(ctx);
                 organizationId = org.id;
                 const user = yield* call(() =>
                   adapter.findOne({

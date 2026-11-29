@@ -290,27 +290,6 @@ For remote access, put an HTTPS reverse proxy in front of it and set
 `BETTER_AUTH_URL` to the exact public dashboard origin, such as
 `https://executor.example.com`.
 
-### Multiple organizations
-
-An admitted user can create another organization from the organization switcher.
-They become its owner; this does not grant access to anyone else's organizations.
-Public signup stays disabled: new users still need an invitation. The first-run
-setup remains a one-time operation, and organization deletion remains disabled.
-
-Password sign-in selects an existing membership; the dashboard can switch between
-all organizations the user belongs to. Invitations enroll users into the named
-organization, not an instance-wide default. Existing SSO members can still sign
-in. Automatic enrollment of **new** SSO users is allowed only while the instance
-has one organization; with multiple organizations, invite them first (they can
-register with a password and link SSO from Security). This avoids silently giving
-an SSO user access to an arbitrary organization.
-
-Organizations share this installation's database, storage, encryption key,
-resources and operator-controlled network policy. They are application-level
-access boundaries, not separate containers or protection from the host operator.
-Existing organization IDs, slugs, accounts, apps and MCP connections are retained;
-there is no data migration or automatic move between organizations.
-
 ### Rate limits behind a proxy
 
 Sign-in and the other auth routes are rate-limited per client address. Behind a
